@@ -1,0 +1,36 @@
+{
+  "name": "mtext",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "test": "npm run build && electron . --smoke-test",
+    "build": "esbuild editor.js --bundle --outfile=bundle.js --minify",
+    "start": "npm run build && electron .",
+    "pack": "npm run build && node pack.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "chardet": "^2.2.1",
+    "docx": "^9.21.0",
+    "electron": "^39.8.10",
+    "esbuild": "^0.28.2",
+    "iconv-lite": "^0.7.3",
+    "jszip": "^3.10.2",
+    "lucide": "^1.96.0",
+    "marked": "^17.0.6"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "resedit": "^3.1.1"
+  }
+}

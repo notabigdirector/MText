@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https:; object-src 'none'; base-uri 'none'">
+<title>MText</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="bundle.js"></script>
+</head>
+<body>
+<aside>
+<div class="brand drag"><span class="logo" data-icon="Feather"></span>MText<button id="collapse" title="收起侧栏" data-icon="PanelLeftClose"></button></div>
+<div class="actions"><button id="new" data-icon="Plus">新建文档</button><button id="open" title="打开文件 Ctrl+O" data-icon="FolderOpen"></button></div>
+<div class="tabs"><button id="files" class="active">文档</button><button id="outline">大纲</button></div>
+<div id="list"></div>
+<div class="themes"><span>外观</span><div><button data-theme="light" data-icon="Sun" title="浅色"></button><button data-theme="dark" data-icon="Moon" title="暗色"></button><button data-theme="system" data-icon="Monitor" title="跟随系统"></button></div></div>
+</aside>
+<main>
+<header class="drag">
+<button id="expand" title="展开侧栏" data-icon="PanelLeftOpen"></button>
+<button id="name" title="重命名草稿"></button>
+<span id="status"></span>
+<div class="spacer"></div>
+<button id="save" title="保存文件 Ctrl+S" data-icon="Save"></button>
+<button id="export" data-icon="Download">导出 <i data-icon="ChevronDown"></i></button>
+<div class="windows"><button data-frame="min" data-icon="Minus" title="最小化"></button><button data-frame="max" data-icon="Square" title="最大化 / 还原"></button><button data-frame="close" data-icon="X" title="关闭"></button></div>
+</header>
+<nav id="tools"></nav>
+<section id="scroll"><article></article><textarea id="raw" spellcheck="false" hidden></textarea></section>
+<footer><button id="source" data-icon="CodeXml" title="切换编辑模式 Ctrl+/">源码模式</button><div class="spacer"></div><span id="count"></span><button id="encoding" title="重新选择编码或另存为 UTF-8">UTF-8</button><button id="focus" title="专注模式 F11" data-icon="Maximize"></button></footer>
+</main>
+<div id="menu" hidden></div>
+<div id="toast" hidden></div>
+<dialog><form method="dialog"><strong></strong><input required><div><button type="button" id="cancel">取消</button><button class="primary">确定</button></div></form></dialog>
+<input id="image" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+</body>
+</html>

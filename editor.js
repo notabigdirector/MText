@@ -1,0 +1,455 @@
+import {Editor} from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import {Markdown} from '@tiptap/markdown'
+import {TableKit} from '@tiptap/extension-table'
+import {TaskList,TaskItem} from '@tiptap/extension-list'
+import Image from '@tiptap/extension-image'
+import {createElement,Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize,FileText,Undo2,Redo2,Bold,Italic,Strikethrough,Code,Link,Image as Picture,List,ListOrdered,ListTodo,TextQuote,Table,SquareCode,FileDown,FileType,Trash2} from 'lucide'
+import {word} from './word'
+
+const $ = selector => document.querySelector(selector)
+const icons = {Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize}
+for (const el of document.querySelectorAll('[data-icon]')) el.prepend(createElement(icons[el.dataset.icon]))
+for (const el of document.querySelectorAll('[data-frame]')) el.onclick = () => desktop.frame(el.dataset.frame)
+const media = matchMedia('(prefers-color-scheme: dark)')
+const raw = $('#raw')
+const menu = $('#menu')
+const dialog = $('dialog')
+let state,doc,editor,timer,notice,outline = false
+const sample = `# 京都漫行笔记
+
+![秋日的京都](kyoto.png)
+
+十一月的京都，枫叶正红。避开热闹的主街，沿着鸭川慢慢走，穿过一条条安静的小巷，才发现这座城市最迷人的一面。
+
+> 旅行的意义，有时只是换一条路，重新学会慢下来。
+
+## 第一天 · 从清水寺到祇园
+
+清晨六点，沿着**清水坂**一路向上。石板路上还留着昨夜的雨水，木格窗后透出微黄的灯光，空气里有淡淡的焙茶香。
+
+- 清水寺：在舞台上远望晨雾中的京都
+- 二年坂与三年坂：寻找手作陶器和老茶铺
+- 花见小路：等一盏盏纸灯笼亮起
+
+## 第二天 · 岚山与竹林
+
+从嵯峨岚山站出来，沿竹林走到大河内山庄，再顺着桂川回到渡月桥。
+
+## 出行清单
+
+- [x] 预订町屋
+- [ ] 准备一双轻便的鞋
+- [ ] 带上相机和备用电池
+`
+
+// 给每份本地草稿分配独立标识，允许文件同名。
+function draft(name,md='') {
+  return {name:name+'.md',md,id:crypto.randomUUID(),example:md === sample}
+}
+
+// 提示保存结果或可恢复的操作错误。
+function notify(message) {
+  clearTimeout(notice)
+  $('#toast').textContent = message
+  $('#toast').hidden = false
+  notice = setTimeout(() => $('#toast').hidden = true,3200)
+}
+
+// 缓存源码，包括尚未写回原文件的编辑。
+function persist() {
+  clearTimeout(timer)
+  const ok = desktop.persist(JSON.stringify(state))
+  $('#status').textContent = ok ? (doc.file && !doc.dirty ? '已保存' : '草稿已保存') : '草稿保存失败'
+  return ok
+}
+
+// 使用系统媒体查询实时更新自动主题。
+function theme(value) {
+  state.theme = value
+  document.documentElement.classList.toggle('dark',value === 'dark' || (value === 'system' && media.matches))
+  for (const b of document.querySelectorAll('[data-theme]')) b.classList.toggle('active',b.dataset.theme === value)
+  persist()
+}
+
+// 创建仅使用文本和图标的操作按钮。
+function button(title,icon,label,action) {
+  const b = document.createElement('button')
+  b.title = title
+  if (icon) b.append(createElement(icon))
+  if (label) {
+    const span = document.createElement('span')
+    span.textContent = label
+    b.append(span)
+  }
+  b.onclick = action
+  return b
+}
+
+// 在触发按钮附近展开菜单并避免超出窗口。
+function popup(anchor,options) {
+  const rect = anchor.getBoundingClientRect()
+  menu.replaceChildren(...options.map(([label,icon,action]) => button(label,icon,label,() => {
+    menu.hidden = true
+    action()
+  })))
+  menu.hidden = false
+  menu.style.left = Math.min(rect.left,innerWidth-menu.offsetWidth-10)+'px'
+  menu.style.top = Math.min(rect.bottom+5,innerHeight-menu.offsetHeight-10)+'px'
+}
+document.addEventListener('pointerdown',e => {if (!menu.contains(e.target)) menu.hidden = true})
+
+// 在模态框内编辑标题或链接。
+function ask(title,value,apply) {
+  $('dialog strong').textContent = title
+  const input = $('dialog input')
+  input.value = value
+  $('form').onsubmit = e => {
+    e.preventDefault()
+    if (!input.value.trim()) return
+    dialog.close()
+    apply(input.value.trim())
+  }
+  dialog.showModal()
+  input.select()
+}
+$('#cancel').onclick = () => dialog.close()
+
+// 根据标题层级生成可定位大纲，或显示草稿列表。
+function sidebar(showOutline) {
+  outline = showOutline
+  $('#files').classList.toggle('active',!outline)
+  $('#outline').classList.toggle('active',outline)
+  const list = $('#list')
+  list.replaceChildren()
+  if (outline) {
+    for (const h of document.querySelectorAll('article :is(h1,h2,h3,h4,h5,h6)')) {
+      const b = button(h.textContent,null,h.textContent,() => {
+        visual()
+        h.scrollIntoView({behavior:'smooth'})
+      })
+      b.style.paddingLeft = 10*Number(h.tagName[1])+'px'
+      list.append(b)
+    }
+    if (!list.children.length) list.append('暂无标题')
+    return
+  }
+  for (const item of state.docs) {
+    const b = button(item.file || item.name,FileText,item.name,() => select(item))
+    b.classList.toggle('active',doc === item)
+    b.oncontextmenu = e => {
+      e.preventDefault()
+      popup(b,[['保存为…',Save,() => {select(item); save('md',true)}],['移除草稿',Trash2,() => {
+        if (!confirm('移除「'+item.name+'」的本地草稿？未另存的修改将丢失，磁盘文件会保留。')) return
+        state.docs.splice(state.docs.indexOf(item),1)
+        if (!state.docs.length) state.docs.push(draft('未命名'))
+        select(item === doc ? state.docs[0] : doc)
+      }]])
+    }
+    list.append(b)
+  }
+}
+
+// 统计中文字符和连续英文单词。
+function count() {
+  const text = raw.hidden ? editor.getText() : raw.value
+  if (doc.plain) {
+    $('#count').textContent = text.length+' 字符'
+    return
+  }
+  $('#count').textContent = (text.match(/[\p{Script=Han}]|[a-zA-Z0-9]+|[^\x00-\x7f\s\p{P}]/gu)?.length || 0)+' 字'
+}
+
+// 编辑时立即更新内存，暂停输入后再写入草稿。
+function changed(md) {
+  doc.md = md
+  doc.dirty = true
+  $('#status').textContent = '保存中…'
+  count()
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    if (!raw.hidden && !doc.plain) parse()
+    if (outline) sidebar(true)
+    persist()
+  },350)
+}
+
+// 以原文件目录解析相对图片路径，序列化时保留原始链接。
+const LocalImage = Image.extend({
+  // 在渲染层为本地图片补全路径。
+  renderHTML({HTMLAttributes:attrs}) {
+    if (doc.file && attrs.src && !/^[a-z]+:/i.test(attrs.src)) attrs.src = new URL(attrs.src,'file:///'+doc.file.replaceAll('\\','/')).href
+    return ['img',attrs]
+  }
+}).configure({allowBase64:true})
+
+// 切换文档时重建编辑历史，防止撤销跨越文档。
+function select(item) {
+  editor?.destroy()
+  $('article').replaceChildren()
+  editor = null
+  doc = item
+  state.current = item.id
+  $('#encoding').textContent = (item.encoding || 'UTF-8')+(item.bom?' BOM':'')
+  $('#source').lastChild.textContent = item.plain ? '纯文本 · 切换为 Markdown' : item.fromText ? '返回纯文本' : '源码模式'
+  $('#tools').hidden = !!item.plain
+  $('#outline').disabled = !!item.plain
+  $('#name').textContent = item.name
+  if (item.plain) {
+    $('article').hidden = true
+    raw.hidden = false
+    raw.value = item.md
+    raw.setSelectionRange(0,0)
+    raw.scrollTop = 0
+    $('#source').classList.add('active')
+    sidebar(false)
+    count()
+    persist()
+    raw.focus()
+    return
+  }
+  raw.hidden = true
+  $('article').hidden = false
+  $('#tools').inert = false
+  $('#source').classList.remove('active')
+  editor = new Editor({element:$('article'),extensions:[StarterKit.configure({link:{openOnClick:false}}),Markdown,TableKit,TaskList,TaskItem.configure({nested:true}),LocalImage],content:item.md,contentType:'markdown',editorProps:{attributes:{spellcheck:'false'}},onUpdate:({editor}) => changed(editor.getMarkdown()),onSelectionUpdate:highlight})
+  $('#scroll').scrollTop = 0
+  sidebar(outline)
+  highlight()
+  count()
+  persist()
+}
+
+// 在源码变更后重建预览，保留用户输入的原始 Markdown。
+function parse() {
+  editor.commands.setContent(doc.md,{contentType:'markdown',emitUpdate:false})
+}
+
+// 恢复所见即所得视图。
+function visual() {
+  if (doc.plain || raw.hidden) return
+  parse()
+  raw.hidden = true
+  $('article').hidden = false
+  $('#tools').inert = false
+  $('#source').classList.remove('active')
+  count()
+  highlight()
+}
+$('#source').onclick = () => {
+  if (doc.plain) {
+    doc.plain = false
+    doc.fromText = true
+    return select(doc)
+  }
+  if (doc.fromText) {
+    doc.plain = true
+    return select(doc)
+  }
+  if (!raw.hidden) return visual()
+  raw.value = doc.md
+  raw.hidden = false
+  $('article').hidden = true
+  $('#tools').inert = true
+  $('#source').classList.add('active')
+  raw.focus()
+}
+raw.oninput = () => changed(raw.value)
+raw.onkeydown = e => {
+  if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey) return
+  e.preventDefault()
+  document.execCommand('insertText',false,'\t')
+}
+$('#new').onclick = () => {
+  let n = 1
+  while (state.docs.some(d => d.name === '未命名 '+n+'.md')) n++
+  state.docs.unshift(draft('未命名 '+n))
+  sidebar(false)
+  select(state.docs[0])
+  editor.commands.focus()
+}
+$('#name').onclick = () => {
+  if (doc.file) return save('md',true)
+  ask('重命名草稿',doc.name.replace(/\.md$/i,''),name => {
+    doc.name = name.replace(/\.md$/i,'')+'.md'
+    $('#name').textContent = doc.name
+    sidebar(outline)
+    persist()
+  })
+}
+// 自动检测或用指定编码重新加载，保留用户取消时的草稿。
+async function openFile(encoding,reopen=false,dropped) {
+  try {
+    const item = dropped ? await desktop.openDropped(dropped) : await desktop.open(reopen ? doc.id : undefined,encoding)
+    if (!item) return
+    const existing = state.docs.find(d => d.file === item.file)
+    if (existing && existing.dirty && !confirm('从磁盘重新加载将替换本地草稿，继续吗？')) return select(existing)
+    if (existing) state.docs.splice(state.docs.indexOf(existing),1)
+    state.docs.unshift(item)
+    sidebar(false)
+    select(item)
+  } catch (error) {
+    notify((dropped ? dropped.name+' ' : '')+'打开失败，'+error.message.split('Error: ').pop())
+  }
+}
+// 在编辑器处理拖放前拦截外部文件，保留普通文本拖动和编辑器内部操作。
+function fileDrag(event) {
+  if (!event.dataTransfer?.types.includes('Files')) return false
+  event.preventDefault()
+  event.stopPropagation()
+  return true
+}
+window.addEventListener('dragover',event => {
+  if (!fileDrag(event)) return
+  event.dataTransfer.dropEffect = 'copy'
+  document.body.classList.add('dragging')
+},true)
+window.addEventListener('dragleave',event => {
+  if (!event.relatedTarget) document.body.classList.remove('dragging')
+},true)
+window.addEventListener('drop',async event => {
+  document.body.classList.remove('dragging')
+  if (!fileDrag(event)) return
+  const files = Array.from(event.dataTransfer.files)
+  menu.hidden = true
+  if (dialog.open) dialog.close()
+  for (const file of files) await openFile(undefined,false,file)
+},true)
+$('#open').onclick = () => openFile()
+const choices = ['UTF-8','GBK','GB18030','Big5','UTF-16LE','UTF-16BE','Windows-1252']
+$('#open').title = '打开文件 Ctrl+O，右键指定编码'
+$('#open').oncontextmenu = e => {
+  e.preventDefault()
+  popup(e.currentTarget,choices.map(key => ['以 '+key+' 打开…',null,() => openFile(key)]))
+}
+$('#encoding').onclick = e => {
+  const options = doc.file && !doc.bom ? choices.map(key => ['以 '+(key === 'GBK' ? 'GBK / GB2312' : key)+' 重开',null,() => openFile(key,true)]) : []
+  options.push(['另存为 UTF-8',Save,() => save('md',true,true)])
+  popup(e.currentTarget,options)
+}
+
+// 等待图片和字体准备好再打印或构造 Word。
+async function save(format,as=false,utf8=false) {
+  const item = doc
+  try {
+    let data = item.md
+    if (format !== 'md' && item.plain) {
+      const pre = document.createElement('pre')
+      pre.textContent = item.md
+      $('article').replaceChildren(pre)
+      data = format === 'docx' ? await word($('article')) : null
+    } else if (format !== 'md') {
+      visual()
+      await document.fonts.ready
+      await Promise.all([...document.images].map(img => img.decode().catch(() => null)))
+      if (item !== doc) return
+      if (format === 'docx') data = await word($('.tiptap'))
+      else data = null
+    }
+    const settings = {encoding:utf8?'UTF-8':item.encoding,bom:utf8?false:item.bom,eol:item.eol,mixed:item.mixed}
+    const result = await desktop.save({id:item.id,name:item.name,data,format,as,example:item.example,settings})
+    if (!result) return
+    if (format === 'md') {
+      Object.assign(item,result,settings,{dirty:item.md !== data})
+      $('#encoding').textContent = (doc.encoding || 'UTF-8')+(doc.bom?' BOM':'')
+      $('#name').textContent = doc.name
+      sidebar(outline)
+      persist()
+    }
+    notify('已保存 '+result.name)
+  } catch (error) {
+    console.error(error)
+    notify('保存失败，'+error.message.split('Error: ').pop())
+  }
+}
+$('#save').onclick = () => save('md')
+$('#export').onclick = e => popup(e.currentTarget,[['Word 文档 (.docx)',FileType,() => save('docx')],['PDF 文档 (.pdf)',FileDown,() => save('pdf')],['文件另存为',Save,() => save('md',true)]])
+$('#files').onclick = () => sidebar(false)
+$('#outline').onclick = () => {visual(); sidebar(true)}
+$('#collapse').onclick = $('#expand').onclick = () => document.body.classList.toggle('collapsed')
+$('#focus').onclick = () => document.body.classList.toggle('focus')
+for (const b of document.querySelectorAll('[data-theme]')) b.onclick = () => theme(b.dataset.theme)
+media.onchange = () => theme(state.theme)
+const controls = new Map()
+
+// 同步工具栏选中状态和段落类型。
+function highlight() {
+  for (const [key,b] of controls) b.classList.toggle('active',editor.isActive(key))
+  const level = editor.getAttributes('heading').level
+  $('#heading span').textContent = level ? '标题 '+level : '正文'
+}
+
+// 统一处理编辑器选区和格式命令。
+function tool(icon,title,command,key) {
+  const b = button(title,icon,null,() => command(editor.chain().focus()).run())
+  if (key) controls.set(key,b)
+  $('#tools').append(b)
+}
+const bar = $('#tools')
+bar.onmousedown = e => e.preventDefault()
+tool(Undo2,'撤销 Ctrl+Z',c => c.undo())
+tool(Redo2,'重做 Ctrl+Y',c => c.redo())
+bar.append(document.createElement('b'))
+const heading = button('段落样式',null,'正文',() => popup(heading,[0,1,2,3,4,5,6].map(level => [level?'标题 '+level:'正文',null,() => level ? editor.chain().focus().setHeading({level}).run() : editor.chain().focus().setParagraph().run()])))
+heading.id = 'heading'
+heading.append(createElement(ChevronDown))
+bar.append(heading,document.createElement('b'))
+tool(Bold,'粗体 Ctrl+B',c => c.toggleBold(),'bold')
+tool(Italic,'斜体 Ctrl+I',c => c.toggleItalic(),'italic')
+tool(Strikethrough,'删除线',c => c.toggleStrike(),'strike')
+tool(Code,'行内代码',c => c.toggleCode(),'code')
+bar.append(document.createElement('b'))
+tool(List,'无序列表',c => c.toggleBulletList(),'bulletList')
+tool(ListOrdered,'有序列表',c => c.toggleOrderedList(),'orderedList')
+tool(ListTodo,'任务列表',c => c.toggleTaskList(),'taskList')
+tool(TextQuote,'引用',c => c.toggleBlockquote(),'blockquote')
+bar.append(document.createElement('b'))
+bar.append(button('链接',Link,null,() => {
+  if (editor.isActive('link')) return editor.chain().focus().extendMarkRange('link').unsetLink().run()
+  ask('插入链接','https://',href => {
+    if (!/^https?:\/\/.+/i.test(href)) return notify('请输入完整的网址')
+    const c = editor.chain().focus()
+    if (editor.state.selection.empty) c.insertContent({type:'text',text:href,marks:[{type:'link',attrs:{href}}]}).run()
+    else c.setLink({href}).run()
+  })
+}))
+bar.append(button('插入图片',Picture,null,() => $('#image').click()))
+$('#image').onchange = e => {
+  const file = e.target.files[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => editor.chain().focus().setImage({src:reader.result,alt:file.name}).run()
+  reader.readAsDataURL(file)
+  e.target.value = ''
+}
+bar.append(button('表格',Table,null,e => {
+  if (!editor.isActive('table')) return editor.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run()
+  popup(e.currentTarget,[['添加行',Plus,() => editor.chain().focus().addRowAfter().run()],['添加列',Plus,() => editor.chain().focus().addColumnAfter().run()],['删除表格',Trash2,() => editor.chain().focus().deleteTable().run()]])
+}))
+tool(SquareCode,'代码块',c => c.toggleCodeBlock(),'codeBlock')
+window.onkeydown = e => {
+  if (dialog.open) return
+  if (e.key === 'Escape') {
+    menu.hidden = true
+    document.body.classList.remove('focus')
+  }
+  if (e.key === 'F11') {
+    e.preventDefault()
+    $('#focus').click()
+  }
+  if (!e.ctrlKey) return
+  const key = e.key.toLowerCase()
+  const id = {n:'new',o:'open',s:'save','/':'source'}[key]
+  if (!id) return
+  e.preventDefault()
+  if (key === 's' && e.shiftKey) save('md',true)
+  else $('#'+id).click()
+}
+window.onbeforeunload = e => {
+  if (state && !persist() && !confirm('草稿保存失败，仍要退出吗？')) e.returnValue = false
+}
+desktop.load().then(saved => {
+  state = saved || {theme:'system',docs:[draft('京都漫行笔记',sample),draft('Markdown 速查表','# Markdown 速查表\n\n## 常用语法\n\n| 语法 | 用途 |\n| --- | --- |\n| # | 一级标题 |\n| > | 引用 |\n| - | 无序列表 |\n\n按 **Ctrl + /** 查看源码。'),draft('欢迎使用 MText','# 欢迎使用 MText\n\n输入井号和空格创建标题。使用左侧大纲快速跳转章节。\n\n## 快捷键\n\n- Ctrl + N 新建文档\n- Ctrl + O 打开文件\n- Ctrl + S 保存文件\n- Ctrl + Shift + S 另存为\n- F11 专注模式\n\n草稿自动存储在本机。点击顶部文件名重命名，右键侧栏文档移除草稿。')]}
+  select(state.docs.find(d => d.id === state.current) || state.docs[0])
+  theme(state.theme)
+})

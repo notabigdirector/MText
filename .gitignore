@@ -1,0 +1,5 @@
+node_modules/
+release/
+bundle.js
+preview.png
+dark.png
