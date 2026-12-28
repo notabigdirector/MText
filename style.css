@@ -3,11 +3,11 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{display:flex;margin:0;height:100vh;background:var(--bg);color:var(--ink);font:14px "Segoe UI","Microsoft YaHei UI",sans-serif;user-select:none;overflow:hidden}
-button{display:inline-flex;gap:8px;justify-content:center;align-items:center;background:transparent;color:inherit;font:inherit;cursor:pointer;border:0;border-radius:6px;padding:7px;white-space:nowrap;app-region:no-drag}
+button{display:inline-flex;gap:8px;justify-content:center;align-items:center;background:transparent;color:inherit;font:inherit;cursor:pointer;border:0;border-radius:6px;padding:7px;white-space:nowrap}
 button:hover{background:var(--hover);color:var(--ink)}
 button.active{background:var(--soft);color:var(--accent)}
 svg{width:17px;height:17px;stroke-width:1.75;flex-shrink:0;display:block}
-.drag{app-region:drag}
+.drag{user-select:none}
 aside,main{display:flex;flex-direction:column;min-width:0}
 aside{width:232px;flex:none;background:var(--side);border-right:1px solid var(--line)}
 .brand,header{display:flex;align-items:center;height:60px;flex:none}

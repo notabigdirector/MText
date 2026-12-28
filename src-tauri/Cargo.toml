@@ -1,0 +1,27 @@
+[package]
+name = "mtext"
+version = "2.0.0"
+edition = "2021"
+
+[features]
+smoke = []
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2.13", features = ["custom-protocol"] }
+tauri-plugin-single-instance = "2"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+rfd = "0.17"
+uuid = {version = "1", features = ["v4"]}
+encoding_rs = "0.8"
+tempfile = "3"
+webview2-com = "0.39"
+windows = "0.62"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "s"
+strip = true

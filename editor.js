@@ -5,6 +5,7 @@ import {TableKit} from '@tiptap/extension-table'
 import {TaskList,TaskItem} from '@tiptap/extension-list'
 import Image from '@tiptap/extension-image'
 import {createElement,Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize,FileText,Undo2,Redo2,Bold,Italic,Strikethrough,Code,Link,Image as Picture,List,ListOrdered,ListTodo,TextQuote,Table,SquareCode,FileDown,FileType,Trash2} from 'lucide'
+import {desktop} from './desktop'
 import {word} from './word'
 
 const $ = selector => document.querySelector(selector)
@@ -57,9 +58,11 @@ function notify(message) {
 }
 
 // 缓存源码，包括尚未写回原文件的编辑。
-function persist() {
+async function persist() {
   clearTimeout(timer)
-  const ok = desktop.persist(JSON.stringify(state))
+  const snapshot = JSON.stringify(state)
+  const ok = await desktop.persist(snapshot)
+  if (snapshot !== JSON.stringify(state)) return ok
   $('#status').textContent = ok ? (doc.file && !doc.dirty ? '已保存' : '草稿已保存') : '草稿保存失败'
   return ok
 }
@@ -178,7 +181,12 @@ function changed(md) {
 const LocalImage = Image.extend({
   // 在渲染层为本地图片补全路径。
   renderHTML({HTMLAttributes:attrs}) {
-    if (doc.file && attrs.src && !/^[a-z]+:/i.test(attrs.src)) attrs.src = new URL(attrs.src,'file:///'+doc.file.replaceAll('\\','/')).href
+    if (doc.file && attrs.src && !/^[a-z]+:/i.test(attrs.src)) {
+      attrs.crossorigin = 'anonymous'
+      let relative = attrs.src
+      try { relative = decodeURI(relative) } catch {}
+      attrs.src = 'http://picture.localhost/'+doc.id+'?src='+encodeURIComponent(relative)
+    }
     return ['img',attrs]
   }
 }).configure({allowBase64:true})
@@ -289,32 +297,15 @@ async function openFile(encoding,reopen=false,dropped) {
     sidebar(false)
     select(item)
   } catch (error) {
-    notify((dropped ? dropped.name+' ' : '')+'打开失败，'+error.message.split('Error: ').pop())
+    notify('打开失败，'+error.message.split('Error: ').pop())
   }
 }
-// 在编辑器处理拖放前拦截外部文件，保留普通文本拖动和编辑器内部操作。
-function fileDrag(event) {
-  if (!event.dataTransfer?.types.includes('Files')) return false
-  event.preventDefault()
-  event.stopPropagation()
-  return true
-}
-window.addEventListener('dragover',event => {
-  if (!fileDrag(event)) return
-  event.dataTransfer.dropEffect = 'copy'
-  document.body.classList.add('dragging')
-},true)
-window.addEventListener('dragleave',event => {
-  if (!event.relatedTarget) document.body.classList.remove('dragging')
-},true)
-window.addEventListener('drop',async event => {
-  document.body.classList.remove('dragging')
-  if (!fileDrag(event)) return
-  const files = Array.from(event.dataTransfer.files)
+// 按系统拖入顺序依次打开文件。
+desktop.onDrop(async files => {
   menu.hidden = true
   if (dialog.open) dialog.close()
   for (const file of files) await openFile(undefined,false,file)
-},true)
+})
 $('#open').onclick = () => openFile()
 const choices = ['UTF-8','GBK','GB18030','Big5','UTF-16LE','UTF-16BE','Windows-1252']
 $('#open').title = '打开文件 Ctrl+O，右键指定编码'
@@ -445,11 +436,13 @@ window.onkeydown = e => {
   if (key === 's' && e.shiftKey) save('md',true)
   else $('#'+id).click()
 }
-window.onbeforeunload = e => {
-  if (state && !persist() && !confirm('草稿保存失败，仍要退出吗？')) e.returnValue = false
-}
+desktop.onClose(async () => !state || await persist() || confirm('草稿保存失败，仍要退出吗？'))
 desktop.load().then(saved => {
   state = saved || {theme:'system',docs:[draft('京都漫行笔记',sample),draft('Markdown 速查表','# Markdown 速查表\n\n## 常用语法\n\n| 语法 | 用途 |\n| --- | --- |\n| # | 一级标题 |\n| > | 引用 |\n| - | 无序列表 |\n\n按 **Ctrl + /** 查看源码。'),draft('欢迎使用 MText','# 欢迎使用 MText\n\n输入井号和空格创建标题。使用左侧大纲快速跳转章节。\n\n## 快捷键\n\n- Ctrl + N 新建文档\n- Ctrl + O 打开文件\n- Ctrl + S 保存文件\n- Ctrl + Shift + S 另存为\n- F11 专注模式\n\n草稿自动存储在本机。点击顶部文件名重命名，右键侧栏文档移除草稿。')]}
   select(state.docs.find(d => d.id === state.current) || state.docs[0])
   theme(state.theme)
-})
+  if (MTEXT_TEST) {
+    const {fileMode} = require('./text-file')
+    require('./test').smoke({fileMode,openFile,save,persist,doc:() => doc,change:changed})
+  }
+}).catch(error => notify('加载工作区失败，'+error.message))

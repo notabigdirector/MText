@@ -3,3 +3,6 @@ release/
 bundle.js
 preview.png
 dark.png
+dist/
+src-tauri/target/
+src-tauri/gen/
