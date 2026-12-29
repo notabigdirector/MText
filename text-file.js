@@ -1,4 +1,5 @@
 import {marked} from 'marked'
+import {formatFor} from './formats'
 
 // 仅检测解码后的开头，避免为大型日志解析整份 Markdown。
 function looksLikeMarkdown(name,text) {
@@ -36,10 +37,14 @@ function looksLikeMarkdown(name,text) {
   return heading || list || formatted
 }
 
-// 标准 Markdown 后缀始终使用富文本编辑，其余文件保留纯文本切换入口。
+// 已知代码和数据格式优先，避免把注释或数组识别为 Markdown。
 export function fileMode(name,text) {
-  if (/\.mmd$/i.test(name)) return {plain:false,fromText:false,mermaid:true}
-  if (/\.(md|markdown|mdown|mkd|mdwn)$/i.test(name)) return {plain:false}
-  const markdown = looksLikeMarkdown(name,text)
-  return {plain:!markdown,fromText:markdown}
+  const label = formatFor(name)?.label
+  if (label && label !== '纯文本') return mode(label)
+  return mode(looksLikeMarkdown(name,text) ? 'Markdown' : '纯文本')
+}
+
+// 只切换编辑方式，不改写文件内容或编码。
+export function mode(format) {
+  return {format,plain:format !== 'Markdown' && format !== 'Mermaid',mermaid:format === 'Mermaid'}
 }

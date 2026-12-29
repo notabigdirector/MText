@@ -1,6 +1,6 @@
 # MText
 
-Windows x64 桌面 Markdown 编辑器。双击 `release/MText-Rust/MText.exe` 启动。新版使用 Rust、Tauri 2 和 Tiptap，移动时只需复制这一个 EXE。目标电脑需有 Microsoft Edge WebView2 运行时。应用可以离线编辑和导出，无需安装 Microsoft Word。
+Windows x64 桌面文档和代码编辑器。双击 `release/MText-Rust/MText.exe` 启动。应用使用 Rust、Tauri 2、Tiptap 和 CodeMirror，移动时只需复制这一个 EXE。目标电脑需有 Microsoft Edge WebView2 运行时。应用可以离线编辑和导出，无需安装 Microsoft Word。
 
 ## 写作和保存
 
@@ -45,7 +45,15 @@ sequenceDiagram
 
 保存时沿用原编码、BOM 和换行。混合换行按行号还原，新增行使用首行的换行符。原编码无法表示新字符时会停止保存，可点击右下角编码选择“另存为 UTF-8”。
 
-.md、.markdown、.mdown、.mkd 和 .mdwn 文件直接进入 Markdown 模式。其他后缀和无后缀文件打开时会检查前 65536 个字符，识别标题、列表、表格、引用、围栏代码块和行内格式。特征不明确时按纯文本打开。点左下角或按 Ctrl+/ 可手动切换。切换模式不会改变文件名或编码。纯文本模式下 Tab 插入制表符。程序会尝试拦截二进制文件。
+状态栏显示当前格式，点击可手动切换，选择随草稿保存。未保存的草稿会同步默认后缀。已关联的文件保留原路径和编码，修改后缀请用另存为。切换格式不会转换正文内容。
+
+已知代码和数据文件按后缀打开，支持 Rust、C/C++、C#、Python、Java、JavaScript、TypeScript、Go、SQL、HTML、JSON、XML、YAML 等格式的语法高亮。CSV 和 TSV 按字段交替着色。Tab 插入制表符，选中多行时用 Tab 和 Shift+Tab 调整缩进。Markdown 和 Mermaid 支持源码与预览切换。普通文本和未知后缀会检查前 65536 个字符，具备 Markdown 特征时打开为 Markdown。程序会尝试拦截二进制文件。
+
+## 查找和替换
+
+按 Ctrl+F 查找、Ctrl+H 替换，或点顶部放大镜。选中的单行文字可直接带入查找框。按 Enter 或 Shift+Enter 跳到下一处或上一处，可选区分大小写和全字匹配。替换框留空可删除匹配文字。Ctrl+Z 可撤销全部替换。按 Esc 关闭面板。
+
+在 Markdown 正文或 Mermaid 预览中查找会切换到源码，匹配范围包括格式标记、链接和图表内容。按 Ctrl+/ 返回正文或图表。Word 和 PDF 仅支持导出。
 
 ## 格式范围
 

@@ -1,6 +1,10 @@
 import {Editor} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import {Workflow} from 'lucide'
+import {Workflow,Search} from 'lucide'
+import {formats,formatFor} from './formats'
+import {fileMode,mode} from './text-file'
+import {createSource,changeSyntax} from './source'
+import {openSearchPanel} from '@codemirror/search'
 import {DiagramCode,diagramPng,readyDiagrams,templates} from './diagram'
 import {Markdown} from '@tiptap/markdown'
 import {TableKit} from '@tiptap/extension-table'
@@ -12,11 +16,13 @@ import {word} from './word'
 
 const $ = selector => document.querySelector(selector)
 $('#version').textContent = 'v'+MTEXT_VERSION
-const icons = {Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize}
+const icons = {Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize,Search}
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(createElement(icons[el.dataset.icon]))
 for (const el of document.querySelectorAll('[data-frame]')) el.onclick = () => desktop.frame(el.dataset.frame)
 const media = matchMedia('(prefers-color-scheme: dark)')
 const raw = $('#raw')
+let source
+for (const {label} of formats) $('#format').add(new Option(label,label))
 const menu = $('#menu')
 const dialog = $('dialog')
 let state,doc,editor,timer,notice,outline = false,moving = false
@@ -49,7 +55,7 @@ const sample = `# 京都漫行笔记
 
 // 给每份本地草稿分配独立标识，允许文件同名。
 function draft(name,md='') {
-  return {name:name+'.md',md,id:crypto.randomUUID(),example:md === sample}
+  return {name:name+'.md',md,id:crypto.randomUUID(),example:md === sample,...mode('Markdown')}
 }
 
 // 提示保存结果或可恢复的操作错误。
@@ -221,7 +227,7 @@ function sidebar(showOutline) {
 
 // 统计中文字符和连续英文单词。
 function count() {
-  const text = raw.hidden ? editor.getText() : raw.value
+  const text = raw.hidden ? editor.getText() : doc.md
   if (doc.plain) {
     $('#count').textContent = text.length+' 字符'
     return
@@ -291,28 +297,25 @@ function editorContent(item) {
 
 // 切换文档时重建编辑历史，防止撤销跨越文档。
 function select(item) {
+  source?.destroy()
+  source = null
   editor?.destroy()
   $('article').replaceChildren()
   editor = null
   doc = item
   state.current = item.id
   $('#encoding').textContent = (item.encoding || 'UTF-8')+(item.bom?' BOM':'')
-  $('#source').lastChild.textContent = item.plain ? '纯文本 · 切换为 Markdown' : item.fromText ? '返回纯文本' : '源码模式'
+  $('#format').value = item.format
+  $('#source').hidden = item.plain && item.format !== '纯文本'
+  $('#source').lastChild.textContent = item.plain ? '切换为 Markdown' : '源码模式'
   $('article').classList.toggle('mermaid-file',!!item.mermaid)
   $('#tools').hidden = !!(item.plain || item.mermaid)
   $('#outline').disabled = !!(item.plain || item.mermaid)
   $('#name').textContent = item.name
   if (item.plain) {
-    $('article').hidden = true
-    raw.hidden = false
-    raw.value = item.md
-    raw.setSelectionRange(0,0)
-    raw.scrollTop = 0
-    $('#source').classList.add('active')
+    showSource()
     sidebar(false)
-    count()
     persist()
-    raw.focus()
     return
   }
   raw.hidden = true
@@ -338,38 +341,78 @@ function visual() {
   if (doc.plain || raw.hidden) return
   parse()
   raw.hidden = true
+  source.destroy()
+  source = null
   $('article').hidden = false
   $('#tools').inert = false
   $('#source').classList.remove('active')
-  if (doc.mermaid) $('#source').lastChild.textContent = '源码模式'
+  $('#source').lastChild.textContent = '源码模式'
   count()
   highlight()
 }
-$('#source').onclick = () => {
-  if (doc.plain) {
-    doc.plain = false
-    doc.fromText = true
-    return select(doc)
-  }
-  if (doc.fromText) {
-    doc.plain = true
-    return select(doc)
-  }
-  if (!raw.hidden) return visual()
-  raw.value = doc.md
+
+// 源码视图直接使用草稿原文，不经富文本序列化。
+function showSource() {
   raw.hidden = false
   $('article').hidden = true
   $('#tools').inert = true
   $('#source').classList.add('active')
-  if (doc.mermaid) $('#source').lastChild.textContent = '查看图表'
-  raw.focus()
+  if (!doc.plain) $('#source').lastChild.textContent = doc.mermaid ? '查看图表' : '返回正文'
+  source = createSource(raw,doc,changed)
+  source.focus()
+  count()
 }
-raw.oninput = () => changed(raw.value)
-raw.onkeydown = e => {
-  if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey) return
+
+// 已关联的文件只改变编辑模式，新草稿同步默认保存后缀。
+function setFormat(label) {
+  const format = formats.find(f => f.label === label)
+  if (!doc.file && formatFor(doc.name) !== format) {
+    doc.name = doc.name.replace(/\.[^.]+$/,'')+'.'+format.extensions[0]
+  }
+  const wasPlain = doc.plain
+  Object.assign(doc,mode(label),{manualFormat:true})
+  if (wasPlain && doc.plain) {
+    changeSyntax(source,label)
+    $('#format').value = label
+    $('#source').hidden = label !== '纯文本'
+    $('#name').textContent = doc.name
+    sidebar(false)
+    persist()
+    source.focus()
+    return
+  }
+  select(doc)
+}
+$('#format').onchange = e => setFormat(e.target.value)
+$('#source').onclick = () => {
+  if (doc.plain) return setFormat('Markdown')
+  if (!raw.hidden) return visual()
+  showSource()
+}
+
+// 在源码中定位链接、图表和普通文本，保留选中的查找词。
+function find(replace) {
+  const selected = raw.hidden ? editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to,'\n') : ''
+  if (raw.hidden) showSource()
+  openSearchPanel(source)
+  const input = raw.querySelector('[name=search]')
+  if (selected && !selected.includes('\n')) {
+    input.value = selected
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  raw.querySelector(replace && input.value ? '[name=replace]' : '[name=search]').select()
+}
+$('#find').onclick = () => find(false)
+window.addEventListener('keydown',e => {
+  if (!doc || moving || dialog.open || !e.ctrlKey || e.altKey) return
+  const key = e.key.toLowerCase()
+  if (!['f','h','/'].includes(key)) return
+  if (key === '/' && $('#source').hidden) return
   e.preventDefault()
-  document.execCommand('insertText',false,'\t')
-}
+  e.stopPropagation()
+  if (key === '/') $('#source').click()
+  else find(key === 'h')
+},true)
 $('#new').onclick = () => {
   let n = 1
   while (state.docs.some(d => d.name === '未命名 '+n+'.md')) n++
@@ -380,8 +423,10 @@ $('#new').onclick = () => {
 }
 $('#name').onclick = () => {
   if (doc.file) return save('md',true)
-  ask('重命名草稿',doc.name.replace(/\.md$/i,''),name => {
-    doc.name = name.replace(/\.md$/i,'')+'.md'
+  ask('重命名草稿',doc.name,name => {
+    const format = formatFor(name)
+    doc.name = format || name.includes('.') ? name : name+(doc.name.match(/\.[^.]+$/)?.[0] || '')
+    if (format && format.label !== doc.format) return setFormat(format.label)
     $('#name').textContent = doc.name
     sidebar(outline)
     persist()
@@ -394,6 +439,7 @@ async function openFile(encoding,reopen=false,dropped) {
     if (!item) return
     const existing = state.docs.find(d => d.file === item.file)
     if (existing && existing.dirty && !confirm('从磁盘重新加载将替换本地草稿，继续吗？')) return select(existing)
+    if (existing?.manualFormat) Object.assign(item,mode(existing.format),{manualFormat:true})
     if (existing) state.docs.splice(state.docs.indexOf(existing),1)
     state.docs.unshift(item)
     sidebar(false)
@@ -444,7 +490,13 @@ async function save(format,as=false,utf8=false) {
     const result = await desktop.save({id:item.id,name:item.name,data,format,as,example:item.example,settings})
     if (!result) return
     if (format === 'md') {
+      const renamed = item.name !== result.name
       Object.assign(item,result,settings,{dirty:item.md !== data})
+      const label = renamed && formatFor(item.name)?.label
+      if (label && label !== item.format) {
+        Object.assign(item,mode(label),{manualFormat:false})
+        if (item === doc) select(item)
+      }
       $('#encoding').textContent = (doc.encoding || 'UTF-8')+(doc.bom?' BOM':'')
       $('#name').textContent = doc.name
       sidebar(outline)
@@ -534,7 +586,7 @@ window.onkeydown = e => {
   }
   if (!e.ctrlKey) return
   const key = e.key.toLowerCase()
-  const id = {n:'new',o:'open',s:'save','/':'source'}[key]
+  const id = {n:'new',o:'open',s:'save'}[key]
   if (!id) return
   e.preventDefault()
   if (key === 's' && e.shiftKey) save('md',true)
@@ -551,7 +603,6 @@ desktop.load().then(saved => {
   select(state.docs.find(d => d.id === state.current) || state.docs[0])
   theme(state.theme)
   if (MTEXT_TEST) {
-    const {fileMode} = require('./text-file')
-    require('./test').smoke({fileMode,openFile,save,persist,detach,doc:() => doc,change:changed})
+    require('./test').smoke({fileMode,openFile,save,persist,detach,doc:() => doc,change:changed,source:() => source})
   }
 }).catch(error => notify('加载工作区失败，'+error.message))

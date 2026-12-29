@@ -30,7 +30,7 @@ export const desktop = {
   async load() {
     const state = await invoke('load')
     for (const item of state?.docs || []) {
-      if (item.file && (/\.mmd$/i.test(item.name) || (item.plain && !item.fromText))) Object.assign(item,fileMode(item.name,item.md))
+      if (!item.format) Object.assign(item,fileMode(item.name,item.md))
     }
     return state
   },

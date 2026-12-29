@@ -190,6 +190,9 @@ pub fn open(
             .set_parent(&window)
             .add_filter("所有文件", &["*"])
             .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "mdwn"])
+            .add_filter("文本文档和图表", &["txt", "text", "log", "csv", "tsv", "tex", "mmd", "mermaid"])
+            .add_filter("源代码", &["rs", "c", "h", "cpp", "hpp", "cs", "go", "java", "kt", "py", "js", "jsx", "ts", "tsx", "html", "css", "php", "rb", "lua", "sql", "sh", "ps1"])
+            .add_filter("数据和配置", &["json", "jsonc", "xml", "svg", "yaml", "yml", "toml", "ini", "cfg", "conf", "env"])
             .pick_file()
         else {
             return Ok(Value::Null);

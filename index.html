@@ -21,14 +21,21 @@
 <button id="name" title="重命名草稿"></button>
 <span id="status" data-tauri-drag-region></span>
 <div class="spacer" data-tauri-drag-region></div>
+<button id="find" title="查找 Ctrl+F · 替换 Ctrl+H" data-icon="Search"></button>
 <button id="save" title="保存文件 Ctrl+S" data-icon="Save"></button>
 <button id="export" data-icon="Download">导出 <i data-icon="ChevronDown"></i></button>
 <div class="windows"><button data-frame="min" data-icon="Minus" title="最小化"></button><button data-frame="max" data-icon="Square" title="最大化 / 还原"></button><button data-frame="close" data-icon="X" title="关闭"></button></div>
 </header>
 <nav id="tools"></nav>
-<section id="scroll"><article></article><textarea id="raw" spellcheck="false" hidden></textarea></section>
-<footer><button id="source" data-icon="CodeXml" title="切换编辑模式 Ctrl+/">源码模式</button><div class="spacer"></div><span id="count"></span><button id="encoding" title="重新选择编码或另存为 UTF-8">UTF-8</button><button id="focus" title="专注模式 F11" data-icon="Maximize"></button></footer>
+<section id="scroll"><article></article><div id="raw" hidden></div></section>
+<footer><button id="source" data-icon="CodeXml" title="切换编辑模式 Ctrl+/">源码模式</button><div class="spacer"></div><span id="count"></span><select id="format" title="选择编辑格式" aria-label="编辑格式"></select><button id="encoding" title="重新选择编码或另存为 UTF-8">UTF-8</button><button id="focus" title="专注模式 F11" data-icon="Maximize"></button></footer>
 </main>
+<template id="search-panel">
+<div class="find-panel">
+<div><input name="search" main-field placeholder="查找" aria-label="查找"><output aria-live="polite"></output><button name="prev" title="Shift+Enter">上一个</button><button name="next" title="Enter">下一个</button><button name="close" title="关闭 Esc" aria-label="关闭查找">×</button></div>
+<div><input name="replace" placeholder="替换为" aria-label="替换为"><button name="one">替换</button><button name="all">全部替换</button><label><input type="checkbox" name="case">区分大小写</label><label><input type="checkbox" name="word">全字匹配</label></div>
+</div>
+</template>
 <div id="menu" hidden></div>
 <div id="toast" hidden></div>
 <dialog><form method="dialog"><strong></strong><input required><div><button type="button" id="cancel">取消</button><button class="primary">确定</button></div></form></dialog>
