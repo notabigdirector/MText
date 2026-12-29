@@ -11,6 +11,7 @@ import {desktop} from './desktop'
 import {word} from './word'
 
 const $ = selector => document.querySelector(selector)
+$('#version').textContent = 'v'+MTEXT_VERSION
 const icons = {Feather,PanelLeftClose,PanelLeftOpen,Plus,FolderOpen,Sun,Moon,Monitor,Save,Download,ChevronDown,Minus,Square,X,CodeXml,Maximize}
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(createElement(icons[el.dataset.icon]))
 for (const el of document.querySelectorAll('[data-frame]')) el.onclick = () => desktop.frame(el.dataset.frame)

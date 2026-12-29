@@ -55,6 +55,8 @@ sequenceDiagram
 
 ## 开发
 
+修改版本号时，只需编辑根目录 `package.json` 的 `version` 字段，例如 `2.1.0`。版本号由三段 0 至 65535 的整数构成。运行 `npm run build` 会同步更新 `package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`。请将这四个文件一起提交。运行 `npm run pack` 也会执行同步，侧栏和 EXE 文件属性会显示该版本。
+
 使用 Node.js 24、npm、Rust stable MSVC、Visual Studio C++ 工具和 Windows SDK。首次安装前端依赖运行 `npm ci`。构建脚本默认使用 `D:\Rust\cargo` 和 `D:\Rust\rustup`，临时文件放在 `D:\Rust\tmp`。可用环境变量 `MTEXT_RUST_ROOT` 指定其他工具链根目录。
 
 - `npm run build` 将前端资源构建到 `dist`。

@@ -9,6 +9,25 @@ const temp = path.join(root,'tmp')
 const cargo = path.join(root,'cargo')
 const env = {...process.env,CARGO_HOME:cargo,RUSTUP_HOME:path.join(root,'rustup'),TEMP:temp,TMP:temp}
 const exe = 'src-tauri/target/release/mtext.exe'
+const {version} = require('./package.json')
+
+// 以 npm 包版本为准，在 Cargo 锁定构建前同步应用自身的版本，保留依赖版本。
+function syncVersion() {
+  const parts = version.split('.')
+  if (parts.length !== 3 || parts.some(n => !/^(0|[1-9]\d*)$/.test(n) || Number(n)>65535)) throw Error('package.json 中的 version 应为三段版本号，每段取值 0 至 65535')
+  const lock = require('./package-lock.json')
+  if (lock.version !== version || lock.packages[''].version !== version) {
+    lock.version = lock.packages[''].version = version
+    fs.writeFileSync('package-lock.json',JSON.stringify(lock,null,2)+'\n')
+  }
+  for (const file of ['src-tauri/Cargo.toml','src-tauri/Cargo.lock']) {
+    const source = fs.readFileSync(file,'utf8')
+    const pattern = /^(name = "mtext"\r?\nversion = )"[^"]+"/m
+    if (!pattern.test(source)) throw Error(file+' 中未找到 mtext 版本号')
+    const updated = source.replace(pattern,'$1"'+version+'"')
+    if (source !== updated) fs.writeFileSync(file,updated)
+  }
+}
 
 // 传递项目专用的工具链目录和子进程退出状态。
 function run(command,args,options={}) {
@@ -43,10 +62,11 @@ async function verify(folder) {
   console.log('WebView2、编码、导出、重载和退出保存通过',folder)
 }
 
+syncVersion()
 fs.mkdirSync('dist',{recursive:true})
 for (const file of ['index.html','style.css','kyoto.png']) fs.copyFileSync(file,'dist/'+file)
 fs.copyFileSync('node_modules/mermaid/dist/mermaid.min.js','dist/mermaid.min.js')
-require('esbuild').buildSync({entryPoints:['editor.js'],bundle:true,minify:true,outfile:'dist/bundle.js',define:{MTEXT_TEST:String(test)}})
+require('esbuild').buildSync({entryPoints:['editor.js'],bundle:true,minify:true,outfile:'dist/bundle.js',define:{MTEXT_TEST:String(test),MTEXT_VERSION:JSON.stringify(version)}})
 if (action !== 'build') {
   fs.mkdirSync(temp,{recursive:true})
   const tool = path.join(cargo,'bin','cargo.exe')

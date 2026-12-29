@@ -13,6 +13,7 @@ aside,main{display:flex;flex-direction:column;min-width:0}
 aside{width:232px;flex:none;background:var(--side);border-right:1px solid var(--line)}
 .brand,header{display:flex;align-items:center;height:60px;flex:none}
 .brand{padding:0 15px 0 21px;gap:10px;font-size:19px;font-weight:650;letter-spacing:-.5px}
+#version{font-size:11px;font-weight:400;letter-spacing:normal;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logo{display:grid;place-items:center;background:#187d69;border-radius:8px;width:29px;height:29px;color:white}
 .logo svg{width:19px;height:19px}
 #collapse{margin-left:auto;color:var(--muted)}
