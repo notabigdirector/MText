@@ -36,7 +36,9 @@ function blocks(root,depth=0) {
   const result = []
   for (const el of root.children) {
     const tag = el.tagName
-    if (tag === 'TABLE') {
+    if (el.classList.contains('diagram')) {
+      result.push(new Paragraph({children:inline(el.querySelector('img') || el.querySelector('pre'))}))
+    } else if (tag === 'TABLE') {
       const rows = [...el.rows].map(row => new TableRow({children:[...row.cells].map(cell => new TableCell({children:blocks(cell),shading:cell.tagName === 'TH'?{fill:'EEF4F1'}:undefined}))}))
       result.push(new Table({rows,width:{size:100,type:WidthType.PERCENTAGE}}))
     } else if (tag === 'UL' || tag === 'OL') {

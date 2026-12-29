@@ -160,7 +160,7 @@ pub fn save(window: WebviewWindow, files: State<Files>, options: Save) -> Result
         settings,
     } = options;
     let md = format == "md";
-    if !matches!(format.as_str(), "md" | "docx" | "pdf") {
+    if !matches!(format.as_str(), "md" | "docx" | "pdf" | "png") {
         return Err("未知格式".into());
     }
     let mut prior = files
@@ -212,8 +212,8 @@ pub fn save(window: WebviewWindow, files: State<Files>, options: Save) -> Result
     };
     let output = match format.as_str() {
         "pdf" => pdf::export(&window, &path)?,
-        "docx" => STANDARD
-            .decode(data.ok_or("缺少文档")?)
+        "docx" | "png" => STANDARD
+            .decode(data.ok_or("缺少导出数据")?)
             .map_err(|e| e.to_string())?,
         _ => {
             let value = data.ok_or("缺少文本")?;

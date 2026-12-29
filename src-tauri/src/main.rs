@@ -53,7 +53,7 @@ fn fixtures(_window: tauri::WebviewWindow) -> bool {
     {
         let files = _window.state::<Files>();
         let mut paths = files.dropped.lock().unwrap();
-        for name in ["示例.cpp", "笔记.txt", "京都漫行笔记.md"] {
+        for name in ["示例.cpp", "笔记.txt", "京都漫行笔记.md", "图表.mmd"] {
             paths.insert(name.to_owned(), files.folder.join(name));
         }
     }

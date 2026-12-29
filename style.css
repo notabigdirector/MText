@@ -6,7 +6,7 @@ body{display:flex;margin:0;height:100vh;background:var(--bg);color:var(--ink);fo
 button{display:inline-flex;gap:8px;justify-content:center;align-items:center;background:transparent;color:inherit;font:inherit;cursor:pointer;border:0;border-radius:6px;padding:7px;white-space:nowrap}
 button:hover{background:var(--hover);color:var(--ink)}
 button.active{background:var(--soft);color:var(--accent)}
-svg{width:17px;height:17px;stroke-width:1.75;flex-shrink:0;display:block}
+:is(button,[data-icon])>svg{width:17px;height:17px;stroke-width:1.75;flex-shrink:0;display:block}
 .drag{user-select:none}
 aside,main{display:flex;flex-direction:column;min-width:0}
 aside{width:232px;flex:none;background:var(--side);border-right:1px solid var(--line)}
@@ -63,6 +63,17 @@ li[data-checked]{display:flex;gap:10px}
 input{accent-color:var(--accent)}
 pre,code{background:var(--side);border-radius:5px;padding:3px 6px;font:14px/1.7 Consolas,monospace;white-space:pre-wrap}
 pre{padding:16px}
+.diagram{margin:20px 0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.diagram pre{margin:0;border-radius:0;overflow-wrap:anywhere}
+.mermaid-file .diagram:has(img) pre{display:none}
+.diagram figcaption{font-size:14px;color:var(--muted);padding:12px;white-space:pre-wrap}
+.diagram figcaption:has(img){background:white}
+.diagram img{margin:0 auto;border-radius:0}
+.diagram button{display:block;margin:5px 8px 5px auto;font-size:13px;color:var(--accent)}
+@media screen{
+.diagram figcaption:has(.gantt){overflow-x:auto}
+.diagram img.gantt{min-width:700px}
+}
 table{width:100%;border-collapse:collapse}
 td,th{padding:8px;border:1px solid var(--line);text-align:left}
 th{background:var(--side)}
@@ -86,6 +97,8 @@ body.dragging::after{content:"松开以打开文档";position:fixed;inset:10px;z
 button:disabled{opacity:.45;cursor:default}
 @page{size:A4;margin:20mm}
 @media print{
+.diagram:has(img) pre,.diagram:not(:has(img)) figcaption,.diagram button{display:none}
+.diagram{border:none;overflow:visible}
 :root.dark,:root{color-scheme:light;--bg:white;--ink:#202328;--accent:#166b59;--side:#f6f7f8;--quote:#f2f7f5;--line:#ddd}
 aside,header,footer,nav,#menu,#toast,#raw,dialog{display:none!important}
 body,main,#scroll,article,.tiptap{display:block!important;width:100%;height:auto;min-height:0;overflow:visible;margin:0;padding:0;print-color-adjust:exact}

@@ -21,8 +21,17 @@ function run(command,args,options={}) {
 async function verify(folder) {
   const read = name => fs.readFileSync(path.join(folder,name))
   assert.equal(read('result.txt').toString(),'OK')
+  assert.equal(read('图表.mmd').toString(),'flowchart TD\n  A[开始] --> B[完成]\n')
+  for (let i=1;i<=6;i++) {
+    const png = read('京都漫行笔记-图表'+i+'.png')
+    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a')
+    assert.ok(png.readUInt32BE(16)>0 && png.readUInt32BE(20)>0)
+    if (i===5) assert.equal(png.readUInt32BE(16),1560)
+  }
   const zip = await require('jszip').loadAsync(read('京都漫行笔记.docx'))
   const xml = await zip.file('word/document.xml').async('string')
+  assert.ok(xml.match(/<w:drawing>/g)?.length >= 2 && !xml.includes('sequenceDiagram'),'Word 图表导出失败')
+  assert.ok(read('京都漫行笔记.md').toString().includes('```mermaid\nsequenceDiagram'))
   for (const value of ['京都漫行笔记','<w:tbl>','周二','<w:drawing>','Heading1','清水坂']) assert.ok(xml.includes(value),value)
   const pdf = read('京都漫行笔记.pdf')
   assert.ok(pdf.subarray(0,4).toString() === '%PDF' && pdf.length>100000)
@@ -35,6 +44,7 @@ async function verify(folder) {
 
 fs.mkdirSync('dist',{recursive:true})
 for (const file of ['index.html','style.css','kyoto.png']) fs.copyFileSync(file,'dist/'+file)
+fs.copyFileSync('node_modules/mermaid/dist/mermaid.min.js','dist/mermaid.min.js')
 require('esbuild').buildSync({entryPoints:['editor.js'],bundle:true,minify:true,outfile:'dist/bundle.js',define:{MTEXT_TEST:String(test)}})
 if (action !== 'build') {
   fs.mkdirSync(temp,{recursive:true})
@@ -47,6 +57,7 @@ if (action !== 'build') {
     console.log(folder)
     fs.writeFileSync(path.join(folder,'示例.cpp'),Buffer.from('2f2f20d6d0cec40d0a','hex'))
     fs.writeFileSync(path.join(folder,'笔记.txt'),'# 中文标题\n\n**正文**')
+    fs.writeFileSync(path.join(folder,'图表.mmd'),'flowchart TD\n  A[开始] --> B[结束]\n')
     run(exe,[],{timeout:60000})
     verify(folder).catch(error => {console.error(error);process.exitCode=1})
   } else if (action === 'start') run(exe,[])

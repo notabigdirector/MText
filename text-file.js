@@ -38,6 +38,7 @@ function looksLikeMarkdown(name,text) {
 
 // 标准 Markdown 后缀始终使用富文本编辑，其余文件保留纯文本切换入口。
 export function fileMode(name,text) {
+  if (/\.mmd$/i.test(name)) return {plain:false,fromText:false,mermaid:true}
   if (/\.(md|markdown|mdown|mkd|mdwn)$/i.test(name)) return {plain:false}
   const markdown = looksLikeMarkdown(name,text)
   return {plain:!markdown,fromText:markdown}

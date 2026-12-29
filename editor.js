@@ -1,5 +1,7 @@
 import {Editor} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
+import {Workflow} from 'lucide'
+import {DiagramCode,diagramPng,readyDiagrams,templates} from './diagram'
 import {Markdown} from '@tiptap/markdown'
 import {TableKit} from '@tiptap/extension-table'
 import {TaskList,TaskItem} from '@tiptap/extension-list'
@@ -171,7 +173,7 @@ function changed(md) {
   count()
   clearTimeout(timer)
   timer = setTimeout(() => {
-    if (!raw.hidden && !doc.plain) parse()
+    if (!raw.hidden && !doc.plain && !doc.mermaid) parse()
     if (outline) sidebar(true)
     persist()
   },350)
@@ -191,6 +193,38 @@ const LocalImage = Image.extend({
   }
 }).configure({allowBase64:true})
 
+// 为每张图表生成独立文件名，导出不改变当前文档的保存状态。
+async function exportImage(img) {
+  try {
+    const index = [...document.querySelectorAll('article .diagram')].indexOf(img.closest('.diagram'))+1
+    const name = doc.name.replace(/\.[^.]+$/,'')+'-图表'+index+'.png'
+    const result = await desktop.save({id:doc.id,name,data:diagramPng(img),format:'png',as:true,settings:{}})
+    if (result) notify('已保存 '+result.name)
+  } catch (error) {
+    notify('导出图片失败，'+error.message)
+  }
+}
+
+// 识别以 Mermaid 围栏开头的文本，允许语言标记前后有空格。
+function startsWithDiagram(text) {
+  return /^(?:`{3,}|~{3,})[ \t]*mermaid(?:\s|$)/i.test(text.trimStart())
+}
+
+// 在正文粘贴图表时按 Markdown 分块，代码块内部仍按原文粘贴。
+function pasteDiagram(view,event) {
+  const text = event.clipboardData?.getData('text/plain')
+  if (!view.editable || !text || !startsWithDiagram(text) || editor.isActive('codeBlock')) return false
+  return editor.commands.insertContent(text.trimStart(),{contentType:'markdown'})
+}
+
+// 带围栏的文件由 Markdown 解析，独立源码只在预览层构建代码块。
+function editorContent(item) {
+  if (!item.mermaid) return {content:item.md,contentType:'markdown'}
+  if (startsWithDiagram(item.md)) return {content:item.md.trimStart(),contentType:'markdown'}
+  const content = item.md ? [{type:'text',text:item.md}] : []
+  return {content:{type:'doc',content:[{type:'codeBlock',attrs:{language:'mermaid'},content}]},contentType:'json'}
+}
+
 // 切换文档时重建编辑历史，防止撤销跨越文档。
 function select(item) {
   editor?.destroy()
@@ -200,8 +234,9 @@ function select(item) {
   state.current = item.id
   $('#encoding').textContent = (item.encoding || 'UTF-8')+(item.bom?' BOM':'')
   $('#source').lastChild.textContent = item.plain ? '纯文本 · 切换为 Markdown' : item.fromText ? '返回纯文本' : '源码模式'
-  $('#tools').hidden = !!item.plain
-  $('#outline').disabled = !!item.plain
+  $('article').classList.toggle('mermaid-file',!!item.mermaid)
+  $('#tools').hidden = !!(item.plain || item.mermaid)
+  $('#outline').disabled = !!(item.plain || item.mermaid)
   $('#name').textContent = item.name
   if (item.plain) {
     $('article').hidden = true
@@ -220,9 +255,9 @@ function select(item) {
   $('article').hidden = false
   $('#tools').inert = false
   $('#source').classList.remove('active')
-  editor = new Editor({element:$('article'),extensions:[StarterKit.configure({link:{openOnClick:false}}),Markdown,TableKit,TaskList,TaskItem.configure({nested:true}),LocalImage],content:item.md,contentType:'markdown',editorProps:{attributes:{spellcheck:'false'}},onUpdate:({editor}) => changed(editor.getMarkdown()),onSelectionUpdate:highlight})
+  editor = new Editor({element:$('article'),extensions:[StarterKit.configure({codeBlock:false,link:{openOnClick:false}}),DiagramCode.configure({exportImage}),Markdown,TableKit,TaskList,TaskItem.configure({nested:true}),LocalImage],...editorContent(item),editable:!item.mermaid,editorProps:{attributes:{spellcheck:'false'},handlePaste:pasteDiagram},onUpdate:({editor}) => {if (!item.mermaid) changed(editor.getMarkdown())},onSelectionUpdate:highlight})
   $('#scroll').scrollTop = 0
-  sidebar(outline)
+  sidebar(outline && !item.mermaid)
   highlight()
   count()
   persist()
@@ -230,7 +265,8 @@ function select(item) {
 
 // 在源码变更后重建预览，保留用户输入的原始 Markdown。
 function parse() {
-  editor.commands.setContent(doc.md,{contentType:'markdown',emitUpdate:false})
+  const {content,contentType} = editorContent(doc)
+  editor.commands.setContent(content,{contentType,emitUpdate:false})
 }
 
 // 恢复所见即所得视图。
@@ -241,6 +277,7 @@ function visual() {
   $('article').hidden = false
   $('#tools').inert = false
   $('#source').classList.remove('active')
+  if (doc.mermaid) $('#source').lastChild.textContent = '源码模式'
   count()
   highlight()
 }
@@ -260,6 +297,7 @@ $('#source').onclick = () => {
   $('article').hidden = true
   $('#tools').inert = true
   $('#source').classList.add('active')
+  if (doc.mermaid) $('#source').lastChild.textContent = '查看图表'
   raw.focus()
 }
 raw.oninput = () => changed(raw.value)
@@ -332,6 +370,7 @@ async function save(format,as=false,utf8=false) {
     } else if (format !== 'md') {
       visual()
       await document.fonts.ready
+      await readyDiagrams()
       await Promise.all([...document.images].map(img => img.decode().catch(() => null)))
       if (item !== doc) return
       if (format === 'docx') data = await word($('.tiptap'))
@@ -418,6 +457,7 @@ bar.append(button('表格',Table,null,e => {
   popup(e.currentTarget,[['添加行',Plus,() => editor.chain().focus().addRowAfter().run()],['添加列',Plus,() => editor.chain().focus().addColumnAfter().run()],['删除表格',Trash2,() => editor.chain().focus().deleteTable().run()]])
 }))
 tool(SquareCode,'代码块',c => c.toggleCodeBlock(),'codeBlock')
+bar.append(button('插入 Mermaid 图表',Workflow,null,e => popup(e.currentTarget,templates.map(([title,text]) => [title,Workflow,() => editor.chain().focus().insertContent({type:'codeBlock',attrs:{language:'mermaid'},content:[{type:'text',text}]}).run()]))))
 window.onkeydown = e => {
   if (dialog.open) return
   if (e.key === 'Escape') {
