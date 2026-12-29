@@ -23,6 +23,8 @@ async function open(id,encoding,dropId) {
 
 export const desktop = {
   open,
+  detach: id => invoke('detach',{id}),
+  onReturn: callback => event.listen('returned',e => callback(e.payload)),
   openDropped: token => open(undefined,undefined,token),
   // 恢复旧版本未标记编辑模式的文档。
   async load() {

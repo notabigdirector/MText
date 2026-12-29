@@ -18,7 +18,7 @@ const media = matchMedia('(prefers-color-scheme: dark)')
 const raw = $('#raw')
 const menu = $('#menu')
 const dialog = $('dialog')
-let state,doc,editor,timer,notice,outline = false
+let state,doc,editor,timer,notice,outline = false,moving = false
 const sample = `# 京都漫行笔记
 
 ![秋日的京都](kyoto.png)
@@ -61,6 +61,7 @@ function notify(message) {
 
 // 缓存源码，包括尚未写回原文件的编辑。
 async function persist() {
+  if (moving) return false
   clearTimeout(timer)
   const snapshot = JSON.stringify(state)
   const ok = await desktop.persist(snapshot)
@@ -120,6 +121,67 @@ function ask(title,value,apply) {
 }
 $('#cancel').onclick = () => dialog.close()
 
+// 等待最新草稿落盘，窗口创建成功后才从本窗口移除文档。
+async function detach(item) {
+  if (moving || !state.docs.includes(item)) return
+  const saved = persist()
+  moving = document.body.inert = true
+  try {
+    if (!await saved) throw Error('草稿保存失败')
+    await desktop.detach(item.id)
+  } catch (error) {
+    notify('无法移到新窗口，'+error.message)
+    return
+  } finally {
+    moving = document.body.inert = false
+  }
+  state.docs.splice(state.docs.indexOf(item),1)
+  if (!state.docs.length) state.docs.push(draft('未命名'))
+  if (item === doc) select(state.docs[0])
+  else {
+    sidebar(outline)
+    persist()
+  }
+}
+
+// 捕获指针以接收窗口外的松开事件，短距离移动仍按普通点击处理。
+function dragTitle(b,getItem) {
+  b.title += '（拖动到新窗口）'
+  let dragged = false
+  b.addEventListener('click',e => {
+    if (dragged && e.detail) e.stopImmediatePropagation()
+  },true)
+  b.onpointerdown = e => {
+    if (e.button || !e.isPrimary) return
+    dragged = false
+    const item = getItem()
+    if (!item) return
+    b.setPointerCapture(e.pointerId)
+    const hint = document.createElement('div')
+    hint.id = 'drag-title'
+    hint.textContent = '移到新窗口 · '+item.name
+    b.onpointermove = p => {
+      if (p.pointerId !== e.pointerId) return
+      if (!dragged && Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY)<10) return
+      dragged = true
+      if (!hint.isConnected) document.body.append(hint)
+      hint.style.left = Math.max(0,Math.min(innerWidth-hint.offsetWidth,p.clientX+12))+'px'
+      hint.style.top = Math.max(0,Math.min(innerHeight-hint.offsetHeight,p.clientY+12))+'px'
+    }
+    b.onlostpointercapture = () => {
+      hint.remove()
+      b.onpointermove = b.onpointerup = b.onlostpointercapture = document.onkeydown = null
+    }
+    document.onkeydown = key => {
+      if (key.key === 'Escape') b.releasePointerCapture(e.pointerId)
+    }
+    b.onpointerup = p => {
+      if (dragged && p.pointerId === e.pointerId && Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY)>=10) detach(item)
+    }
+  }
+}
+dragTitle($('#name'),() => doc)
+
 // 根据标题层级生成可定位大纲，或显示草稿列表。
 function sidebar(showOutline) {
   outline = showOutline
@@ -141,6 +203,7 @@ function sidebar(showOutline) {
   }
   for (const item of state.docs) {
     const b = button(item.file || item.name,FileText,item.name,() => select(item))
+    dragTitle(b,() => item)
     b.classList.toggle('active',doc === item)
     b.oncontextmenu = e => {
       e.preventDefault()
@@ -459,7 +522,7 @@ bar.append(button('表格',Table,null,e => {
 tool(SquareCode,'代码块',c => c.toggleCodeBlock(),'codeBlock')
 bar.append(button('插入 Mermaid 图表',Workflow,null,e => popup(e.currentTarget,templates.map(([title,text]) => [title,Workflow,() => editor.chain().focus().insertContent({type:'codeBlock',attrs:{language:'mermaid'},content:[{type:'text',text}]}).run()]))))
 window.onkeydown = e => {
-  if (dialog.open) return
+  if (moving || dialog.open) return
   if (e.key === 'Escape') {
     menu.hidden = true
     document.body.classList.remove('focus')
@@ -476,13 +539,18 @@ window.onkeydown = e => {
   if (key === 's' && e.shiftKey) save('md',true)
   else $('#'+id).click()
 }
-desktop.onClose(async () => !state || await persist() || confirm('草稿保存失败，仍要退出吗？'))
+desktop.onClose(async () => !moving && (!state || await persist() || confirm('草稿保存失败，仍要退出吗？')))
 desktop.load().then(saved => {
   state = saved || {theme:'system',docs:[draft('京都漫行笔记',sample),draft('Markdown 速查表','# Markdown 速查表\n\n## 常用语法\n\n| 语法 | 用途 |\n| --- | --- |\n| # | 一级标题 |\n| > | 引用 |\n| - | 无序列表 |\n\n按 **Ctrl + /** 查看源码。'),draft('欢迎使用 MText','# 欢迎使用 MText\n\n输入井号和空格创建标题。使用左侧大纲快速跳转章节。\n\n## 快捷键\n\n- Ctrl + N 新建文档\n- Ctrl + O 打开文件\n- Ctrl + S 保存文件\n- Ctrl + Shift + S 另存为\n- F11 专注模式\n\n草稿自动存储在本机。点击顶部文件名重命名，右键侧栏文档移除草稿。')]}
+  desktop.onReturn(items => {
+    state.docs.push(...items)
+    sidebar(outline)
+    persist()
+  })
   select(state.docs.find(d => d.id === state.current) || state.docs[0])
   theme(state.theme)
   if (MTEXT_TEST) {
     const {fileMode} = require('./text-file')
-    require('./test').smoke({fileMode,openFile,save,persist,doc:() => doc,change:changed})
+    require('./test').smoke({fileMode,openFile,save,persist,detach,doc:() => doc,change:changed})
   }
 }).catch(error => notify('加载工作区失败，'+error.message))

@@ -38,6 +38,7 @@ async function verify(folder) {
   assert.ok(read('京都漫行笔记.md').toString().includes('周二'))
   assert.equal(read('示例.cpp').toString('hex'),'2f2f20d6d0cec40d0a616263')
   const state = JSON.parse(read('workspace.json'))
+  assert.equal(state.docs.filter(d => d.md === '独立窗口的修改').length,1)
   assert.equal(state.docs.find(d => d.id === state.current).md,'退出前的草稿')
   console.log('WebView2、编码、导出、重载和退出保存通过',folder)
 }

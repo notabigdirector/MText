@@ -10,15 +10,19 @@ use uuid::Uuid;
 
 // 用一次性标识向编辑器传递系统拖入的文件。
 fn drag(window: &tauri::Window, event: &WindowEvent) {
+    if matches!(event, WindowEvent::Destroyed) {
+        files::return_docs(window);
+        return;
+    }
     let WindowEvent::DragDrop(event) = event else {
         return;
     };
     match event {
         DragDropEvent::Enter { .. } => {
-            let _ = window.emit("drag-active", true);
+            let _ = window.emit_to(window.label(), "drag-active", true);
         }
         DragDropEvent::Leave => {
-            let _ = window.emit("drag-active", false);
+            let _ = window.emit_to(window.label(), "drag-active", false);
         }
         DragDropEvent::Drop { paths, .. } => {
             let files = window.state::<Files>();
@@ -31,7 +35,7 @@ fn drag(window: &tauri::Window, event: &WindowEvent) {
                     id
                 })
                 .collect();
-            let _ = window.emit("documents", ids);
+            let _ = window.emit_to(window.label(), "documents", ids);
         }
         _ => (),
     }
@@ -73,7 +77,7 @@ fn main() {
     let mut app = tauri::Builder::default();
     if !cfg!(feature = "smoke") {
         app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(win) = app.get_webview_window("main") {
+            if let Some(win) = app.get_webview_window("main").or_else(|| app.webview_windows().into_values().next()) {
                 let _ = win.unminimize();
                 let _ = win.set_focus();
             }
@@ -91,6 +95,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             files::load,
+            files::detach,
             files::persist,
             files::open,
             files::save,

@@ -1,12 +1,18 @@
 import {readyDiagrams,templates} from './diagram'
 
 // 在隔离工作区驱动真实编辑器，覆盖导出、重载、拖入和关闭时保存。
-export async function smoke({fileMode,openFile,save,persist,doc,change}) {
+export async function smoke({fileMode,openFile,save,persist,detach,doc,change}) {
   const {invoke} = window.__TAURI__.core
   const win = window.__TAURI__.window.getCurrentWindow()
   const $ = selector => document.querySelector(selector)
   const check = (value,message) => { if (!value) throw Error(message) }
   try {
+    if (win.label !== 'main') {
+      check(doc().md === '移交前的草稿' && document.querySelectorAll('#list button').length === 1,'独立窗口加载错误')
+      change('独立窗口的修改')
+      await win.close()
+      return
+    }
     check(await invoke('fixtures'),'测试目录不可用')
     for (const text of ['# 标题','标题\n===','- 第一项\n- 第二项','**重点**','[链接](https://example.org)','| 项 | 值 |\n| --- | --- |\n| A | B |','> 引用','~~~js\nconst x = 1\n~~~','- [ ] 任务']) check(!fileMode('笔记.txt',text).plain,text)
     for (const [name,text] of [['build.sh','#!/bin/sh\n# 构建\necho ok'],['config.ini','# 配置\nport=80'],['README','只有普通文本'],['main.py','# 注释\n\nprint(42)'],['list.yaml','- apple\n- orange']]) check(fileMode(name,text).plain,name)
@@ -85,6 +91,14 @@ export async function smoke({fileMode,openFile,save,persist,doc,change}) {
     $('#raw').value+='abc'
     $('#raw').dispatchEvent(new Event('input'))
     await save('md')
+    $('#new').click()
+    change('移交前的草稿')
+    const count = document.querySelectorAll('#list button').length
+    await detach(doc())
+    check(document.querySelectorAll('#list button').length === count-1,'文档未移出')
+    for (let i=0;i<100 && document.querySelectorAll('#list button').length<count;i++) await new Promise(resolve => setTimeout(resolve,100))
+    $('#list button:last-child').click()
+    check(doc().md === '独立窗口的修改','未收回独立窗口草稿')
     $('#new').click()
     change('退出前的草稿')
     await invoke('report',{result:'OK'})

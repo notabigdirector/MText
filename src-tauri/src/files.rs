@@ -11,7 +11,7 @@ use std::{
     sync::Mutex,
     time::UNIX_EPOCH,
 };
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
@@ -21,6 +21,13 @@ pub struct Files {
     pub folder: PathBuf,
     pub dropped: Mutex<HashMap<String, PathBuf>>,
     paths: Mutex<HashMap<String, (PathBuf, f64)>>,
+    sessions: Mutex<Sessions>,
+}
+
+#[derive(Default)]
+struct Sessions {
+    windows: HashMap<String, Value>,
+    returned: Vec<Value>,
 }
 
 // 文件时间与旧版工作区使用相同的毫秒单位。
@@ -57,7 +64,14 @@ fn workspace(folder: &Path) -> Result<PathBuf> {
 
 // 恢复草稿，并登记可重新打开或写回的文件。
 #[tauri::command]
-pub fn load(files: State<Files>) -> Result<Value> {
+pub fn load(window: WebviewWindow, files: State<Files>) -> Result<Value> {
+    let sessions = files.sessions.lock().unwrap();
+    if let Some(snapshot) = sessions.windows.get(window.label()) {
+        return Ok(snapshot.clone());
+    }
+    if window.label() != "main" {
+        return Err("找不到独立窗口的文档".into());
+    }
     let file = workspace(&files.folder)?;
     if !file.try_exists().map_err(|e| e.to_string())? {
         return Ok(Value::Null);
@@ -76,10 +90,74 @@ pub fn load(files: State<Files>) -> Result<Value> {
     Ok(workspace)
 }
 
-// 保存完整工作区快照。
+// 各窗口只替换自己的文档，合并和写盘期间串行处理所有窗口的保存。
 #[tauri::command(async)]
-pub fn persist(files: State<Files>, snapshot: String) -> Result<()> {
-    write(&files.folder.join("workspace.json"), snapshot.as_bytes())
+pub fn persist(window: WebviewWindow, files: State<Files>, snapshot: String) -> Result<()> {
+    let mut merged: Value = serde_json::from_str(&snapshot).map_err(|e| e.to_string())?;
+    let mut sessions = files.sessions.lock().unwrap();
+    sessions.windows.insert(window.label().into(), merged.clone());
+    let docs = merged["docs"].as_array_mut().ok_or("工作区格式无效")?;
+    sessions.returned.retain(|item| !docs.iter().any(|d| d["id"] == item["id"]));
+    for (label, other) in &sessions.windows {
+        if label != window.label() {
+            docs.extend_from_slice(other["docs"].as_array().ok_or("工作区格式无效")?);
+        }
+    }
+    docs.extend_from_slice(&sessions.returned);
+    write(&files.folder.join("workspace.json"), merged.to_string().as_bytes())
+}
+
+// 从刚保存的快照移交草稿，创建窗口时释放锁，允许新页面立即加载。
+#[tauri::command]
+pub async fn detach(window: WebviewWindow, files: State<'_, Files>, id: String) -> Result<()> {
+    let mut config = window.app_handle().config().app.windows[0].clone();
+    config.label = format!("doc-{}", Uuid::new_v4());
+    // 根据松手位置选择显示器，让标题栏留在可用桌面内。
+    if let Ok(point) = window.cursor_position() {
+        if let Ok(Some(monitor)) = window.monitor_from_point(point.x, point.y) {
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let origin = area.position.to_logical::<f64>(scale);
+            let size = area.size.to_logical::<f64>(scale);
+            config.width = config.width.min(size.width);
+            config.height = config.height.min(size.height);
+            config.x = Some((point.x / scale - 300.).clamp(origin.x, origin.x + (size.width - config.width)));
+            config.y = Some((point.y / scale - 30.).clamp(origin.y, origin.y + (size.height - config.height)));
+        }
+    }
+    let builder = WebviewWindowBuilder::from_config(window.app_handle(), &config).map_err(|e| e.to_string())?;
+    let original = {
+        let mut sessions = files.sessions.lock().unwrap();
+        let source = sessions.windows.get_mut(window.label()).ok_or("工作区尚未保存")?;
+        let original = source.clone();
+        let docs = source["docs"].as_array_mut().ok_or("工作区格式无效")?;
+        let index = docs.iter().position(|d| d["id"] == id).ok_or("文档已关闭")?;
+        let item = docs.remove(index);
+        sessions.windows.insert(config.label.clone(), json!({"theme":original["theme"],"current":id,"docs":[item]}));
+        original
+    };
+    if let Err(error) = builder.build() {
+        let mut sessions = files.sessions.lock().unwrap();
+        sessions.windows.remove(&config.label);
+        sessions.windows.insert(window.label().into(), original);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+// 在接收窗口确认保存前保留关闭窗口的草稿，避免并发保存遗漏文档。
+pub fn return_docs(window: &tauri::Window) {
+    let files = window.state::<Files>();
+    let docs = {
+        let mut sessions = files.sessions.lock().unwrap();
+        let Some(snapshot) = sessions.windows.remove(window.label()) else { return };
+        let docs = snapshot["docs"].as_array().unwrap();
+        sessions.returned.extend_from_slice(docs);
+        docs.clone()
+    };
+    if let Some(target) = window.webview_windows().into_keys().filter(|key| key != window.label()).max_by_key(|key| key == "main") {
+        let _ = window.emit_to(target, "returned", docs);
+    }
 }
 
 // 仅读取选择器、拖放事件或已登记文档提供的路径。
