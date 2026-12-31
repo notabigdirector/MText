@@ -189,6 +189,18 @@ function dragTitle(b,getItem) {
 }
 dragTitle($('#name'),() => doc)
 
+// 移除本地草稿，关闭最后一篇时一并关闭所在窗口。
+function closeDocument(item,askFirst=true) {
+  if (!state.docs.includes(item)) return
+  if (askFirst && !confirm('移除「'+item.name+'」的本地草稿？未另存的修改将丢失，磁盘文件会保留。')) return
+  state.docs.splice(state.docs.indexOf(item),1)
+  if (!state.docs.length) {
+    state.current = null
+    return desktop.frame('close')
+  }
+  select(item === doc ? state.docs[0] : doc)
+}
+
 // 根据标题层级生成可定位大纲，或显示草稿列表。
 function sidebar(showOutline) {
   outline = showOutline
@@ -214,12 +226,7 @@ function sidebar(showOutline) {
     b.classList.toggle('active',doc === item)
     b.oncontextmenu = e => {
       e.preventDefault()
-      popup(b,[['保存为…',Save,() => {select(item); save('md',true)}],['移除草稿',Trash2,() => {
-        if (!confirm('移除「'+item.name+'」的本地草稿？未另存的修改将丢失，磁盘文件会保留。')) return
-        state.docs.splice(state.docs.indexOf(item),1)
-        if (!state.docs.length) state.docs.push(draft('未命名'))
-        select(item === doc ? state.docs[0] : doc)
-      }]])
+      popup(b,[['保存为…',Save,() => {select(item); save('md',true)}],['移除草稿',Trash2,() => closeDocument(item)]])
     }
     list.append(b)
   }
@@ -406,11 +413,14 @@ $('#find').onclick = () => find(false)
 window.addEventListener('keydown',e => {
   if (!doc || moving || dialog.open || !e.ctrlKey || e.altKey) return
   const key = e.key.toLowerCase()
-  if (!['f','h','/'].includes(key)) return
+  if (!['f','h','/','w'].includes(key) || (key === 'w' && e.shiftKey)) return
   if (key === '/' && $('#source').hidden) return
   e.preventDefault()
   e.stopPropagation()
-  if (key === '/') $('#source').click()
+  if (key === 'w') {
+    menu.hidden = true
+    if (!e.repeat) closeDocument(doc,doc.dirty || (!doc.file && doc.md))
+  } else if (key === '/') $('#source').click()
   else find(key === 'h')
 },true)
 $('#new').onclick = () => {
@@ -592,14 +602,23 @@ window.onkeydown = e => {
   if (key === 's' && e.shiftKey) save('md',true)
   else $('#'+id).click()
 }
-desktop.onClose(async () => !moving && (!state || await persist() || confirm('草稿保存失败，仍要退出吗？')))
+desktop.onClose(async () => {
+  if (moving) return false
+  if (!state || await persist() || confirm('草稿保存失败，仍要退出吗？')) return true
+  if (!state.docs.length) {
+    state.docs.push(doc)
+    state.current = doc.id
+  }
+  return false
+})
 desktop.load().then(saved => {
-  state = saved || {theme:'system',docs:[draft('京都漫行笔记',sample),draft('Markdown 速查表','# Markdown 速查表\n\n## 常用语法\n\n| 语法 | 用途 |\n| --- | --- |\n| # | 一级标题 |\n| > | 引用 |\n| - | 无序列表 |\n\n按 **Ctrl + /** 查看源码。'),draft('欢迎使用 MText','# 欢迎使用 MText\n\n输入井号和空格创建标题。使用左侧大纲快速跳转章节。\n\n## 快捷键\n\n- Ctrl + N 新建文档\n- Ctrl + O 打开文件\n- Ctrl + S 保存文件\n- Ctrl + Shift + S 另存为\n- F11 专注模式\n\n草稿自动存储在本机。点击顶部文件名重命名，右键侧栏文档移除草稿。')]}
+  state = saved || {theme:'system',docs:[draft('京都漫行笔记',sample),draft('Markdown 速查表','# Markdown 速查表\n\n## 常用语法\n\n| 语法 | 用途 |\n| --- | --- |\n| # | 一级标题 |\n| > | 引用 |\n| - | 无序列表 |\n\n按 **Ctrl + /** 查看源码。'),draft('欢迎使用 MText','# 欢迎使用 MText\n\n输入井号和空格创建标题。使用左侧大纲快速跳转章节。\n\n## 快捷键\n\n- Ctrl + N 新建文档\n- Ctrl + O 打开文件\n- Ctrl + W 关闭当前文档\n- Ctrl + S 保存文件\n- Ctrl + Shift + S 另存为\n- F11 专注模式\n\n草稿自动存储在本机。点击顶部文件名重命名，右键侧栏文档移除草稿。')]}
   desktop.onReturn(items => {
     state.docs.push(...items)
     sidebar(outline)
     persist()
   })
+  if (!state.docs.length) state.docs.push(draft('未命名'))
   select(state.docs.find(d => d.id === state.current) || state.docs[0])
   theme(state.theme)
   if (MTEXT_TEST) {

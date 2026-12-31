@@ -8,7 +8,7 @@ Windows x64 桌面文档和代码编辑器。双击 `release/MText-Rust/MText.ex
 
 - 从资源管理器拖一个或多个文件到 MText 窗口，松开即可打开。多个文件按顺序加入侧栏，最后一个有效文件成为当前文档。拖入已有未保存修改的文件时会先询问是否重新加载。
 
-- 按 Ctrl+N 新建，Ctrl+O 打开任意后缀或无后缀的文本文件。点顶部文件名可以重命名草稿，已关联文件会打开另存为窗口。
+- 按 Ctrl+N 新建，Ctrl+O 打开任意后缀或无后缀的文本文件。Ctrl+W 关闭当前文档并移除本地草稿，有未保存内容时会先确认，磁盘文件保留。关闭窗口中的最后一篇文档时，该窗口随之关闭。所有窗口都关闭后，应用退出。点顶部文件名可以重命名草稿，已关联文件会打开另存为窗口。
 - 用 Ctrl+/ 切换源码与所见即所得模式。输入井号和空格可创建标题。点击左侧“大纲”跳转章节。F11 切换专注模式。
 - 首次启动会读取旧版 `%APPDATA%/mtext/workspace.json`，之后自动保存到 `%APPDATA%/mtext-rust/workspace.json`。两版草稿独立，关联的磁盘文件仍相同。按 Ctrl+S 写回文件，Ctrl+Shift+S 另存为。右击文档名可移除本机草稿。
 - 从侧栏底部选择浅色、暗色或跟随系统。选择会在重启后保留。
@@ -62,6 +62,8 @@ sequenceDiagram
 工具栏插入的图片以数据链接写入 Markdown。相对路径图片需位于文档所在目录或其子目录中，另存至新目录时需一并移动引用的图片。
 
 ## 开发
+
+在 Windows 上双击根目录的 `build.bat` 即可编译发布版。脚本会在缺少 `node_modules` 时运行 `npm ci`，再执行 `npm run pack`。成功后显示 `release\MText-Rust\MText.exe` 的完整路径，失败时保留错误信息。两种情况都会等待按键后再结束。
 
 修改版本号时，只需编辑根目录 `package.json` 的 `version` 字段，例如 `2.1.0`。版本号由三段 0 至 65535 的整数构成。运行 `npm run build` 会同步更新 `package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`。请将这四个文件一起提交。运行 `npm run pack` 也会执行同步，侧栏和 EXE 文件属性会显示该版本。
 

@@ -17,8 +17,13 @@ export async function smoke({fileMode,openFile,save,persist,detach,doc,change,so
     $('#format').dispatchEvent(new Event('change'))
   }
   const check = (value,message) => { if (!value) throw Error(message) }
+  const close = repeat => window.dispatchEvent(new KeyboardEvent('keydown',{key:'w',ctrlKey:true,repeat,cancelable:true}))
   try {
     if (win.label !== 'main') {
+      if (!doc().md) {
+        close(false)
+        return
+      }
       check(doc().md === '移交前的草稿' && document.querySelectorAll('#list button').length === 1,'独立窗口加载错误')
       change('独立窗口的修改')
       await win.close()
@@ -30,6 +35,11 @@ export async function smoke({fileMode,openFile,save,persist,detach,doc,change,so
     for (const [name,text] of [['build.sh','#!/bin/sh\n# 构建\necho ok'],['config.ini','# 配置\nport=80'],['README','只有普通文本'],['main.py','# 注释\n\nprint(42)'],['list.yaml','- apple\n- orange']]) check(fileMode(name,text).plain,name)
     await $('article img').decode()
     if (!doc().file) {
+      const previous = doc()
+      $('#new').click()
+      const current = doc()
+      check(!close(true) && doc() === current,'长按 Ctrl+W 不应连续关闭文档')
+      check(!close(false) && doc() === previous,'Ctrl+W 未关闭当前文档')
       for (const theme of ['light','dark','system']) {
         $('[data-theme="'+theme+'"]').click()
         check(document.documentElement.classList.contains('dark') === (theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : theme === 'dark'),theme)
@@ -132,6 +142,13 @@ export async function smoke({fileMode,openFile,save,persist,detach,doc,change,so
     for (let i=0;i<100 && document.querySelectorAll('#list button').length<count;i++) await new Promise(resolve => setTimeout(resolve,100))
     $('#list button:last-child').click()
     check(doc().md === '独立窗口的修改','未收回独立窗口草稿')
+    let returned
+    const unlisten = await window.__TAURI__.event.listen('returned',e => returned = e.payload)
+    $('#new').click()
+    await detach(doc())
+    for (let i=0;i<100 && !returned;i++) await new Promise(resolve => setTimeout(resolve,100))
+    unlisten()
+    check(returned?.length === 0,'Ctrl+W 关闭最后一篇文档后应关闭窗口且不回传草稿')
     $('#new').click()
     change('退出前的草稿')
     await invoke('report',{result:'OK'})
